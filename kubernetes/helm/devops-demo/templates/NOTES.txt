@@ -1,0 +1,2 @@
+Application Service: {{ include "devops-demo.fullname" . }}
+Replicas: {{ .Values.replicaCount }}

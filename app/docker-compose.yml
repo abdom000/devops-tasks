@@ -1,0 +1,56 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    ports: ["8000:8000"]
+    depends_on:
+      redis: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      jaeger: {condition: service_started}
+    restart: unless-stopped
+  worker:
+    build: .
+    command: ["celery", "-A", "main.celery_app", "worker", "--loglevel=INFO"]
+    env_file: .env
+    depends_on:
+      redis: {condition: service_healthy}
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10}
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo_password_change_me
+      POSTGRES_DB: demo
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U demo -d demo"], interval: 5s, timeout: 3s, retries: 10}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    ports: ["9090:9090"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on: [api]
+  grafana:
+    image: grafana/grafana:11.5.2
+    ports: ["3000:3000"]
+    environment: {GF_SECURITY_ADMIN_USER: admin, GF_SECURITY_ADMIN_PASSWORD: admin}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+  loki:
+    image: grafana/loki:3.4.2
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["3100:3100"]
+  alloy:
+    image: grafana/alloy:v1.7.2
+    command: ["run", "/etc/alloy/config.alloy", "--server.http.listen-addr=0.0.0.0:12345"]
+    volumes:
+      - ./observability/alloy.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+  jaeger:
+    image: jaegertracing/all-in-one:1.67.0
+    ports: ["16686:16686", "4317:4317", "4318:4318"]
+volumes:
+  pgdata:
